@@ -189,7 +189,7 @@ mod tests {
     #[sqlx::test]
     async fn test_store_persists_to_path(pool: SqlitePool) {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(".envelope");
+        let path = dir.path().join(crate::DEFAULT_FILENAME);
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
             .db()
@@ -211,7 +211,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_unlocked_sqlite() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(".envelope");
+        let path = dir.path().join(crate::DEFAULT_FILENAME);
 
         // Create a real SQLite database
         let pool =
@@ -231,7 +231,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_locked_envelope() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(".envelope");
+        let path = dir.path().join(crate::DEFAULT_FILENAME);
 
         let mut header = EnvelopeFileHeader::default();
         let plaintext = b"fake sqlite data for testing";
@@ -252,7 +252,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_garbage_file() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(".envelope");
+        let path = dir.path().join(crate::DEFAULT_FILENAME);
         fs::write(&path, b"this is not sqlite nor an envelope").unwrap();
 
         let err = detect_at(&path)
@@ -267,7 +267,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_truncated_header() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(".envelope");
+        let path = dir.path().join(crate::DEFAULT_FILENAME);
 
         // Write the magic number + partial header (not enough for full
         // HEADER_SIZE)

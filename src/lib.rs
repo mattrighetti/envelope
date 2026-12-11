@@ -39,7 +39,7 @@ pub const DEFAULT_FILENAME: &str = ".envelope";
 /// supported by a separate password-taking API without making this simple
 /// entry point prompt or read from a terminal.
 pub async fn load(environment: &str) -> Result<()> {
-    load_from_path(Path::new(DEFAULT_FILENAME), environment).await
+    load_from_path(crate::core::envelope_path()?, environment).await
 }
 
 /// Loads variables from an envelope file at `path`.
