@@ -57,7 +57,7 @@ pub enum EnvelopeCmd {
     Unlock,
 }
 
-pub(crate) enum CommandOutcome {
+pub enum CommandOutcome {
     Success,
     ChildFailure { status: ExitStatus },
 }

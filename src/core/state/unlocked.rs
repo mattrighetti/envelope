@@ -22,7 +22,7 @@ pub(crate) struct UnlockedEnvelope {
 
 impl UnlockedEnvelope {
     #[cfg(test)]
-    pub(super) fn from_db(db: EnvelopeDb) -> Self {
+    pub(crate) fn from_db(db: EnvelopeDb) -> Self {
         Self { db }
     }
 

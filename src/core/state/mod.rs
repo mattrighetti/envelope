@@ -48,7 +48,7 @@ pub(crate) async fn detect() -> Result<Option<EnvelopeState>> {
 /// This is the path-based implementation behind [`detect`] and is kept
 /// separate so tests can exercise format detection without mutating process
 /// state.
-async fn detect_at(path: &Path) -> Result<EnvelopeState> {
+pub(crate) async fn detect_at(path: &Path) -> Result<EnvelopeState> {
     let mut file = File::open(path)?;
     let mut buf = [0u8; HEADER_SIZE];
     let bytes_read = file.read(&mut buf)?;
