@@ -71,30 +71,27 @@ envelope 0.7.1
 
 ### Use from Rust
 
-Add `envelope` to your dependencies, then read a named environment from the
-`.envelope` file in the current directory:
+Read an unlocked `.envelope` in the current directory from a Tokio application.
 
-```rust,no_run
-let variables = envelope::variables("dev").await?;
-let database_url = variables.get("DATABASE_URL");
-# Ok::<(), anyhow::Error>(())
+```rust
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let vars = envelope::variables("dev").await?;
+    let url = vars.get("DATABASE_URL").ok_or("missing DATABASE_URL")?;
+    std::process::Command::new("my-server")
+        .env("DATABASE_URL", url)
+        .status()?;
+    Ok(())
+}
 ```
 
-Use `envelope::variables_from_path(path, "dev").await?` to select a file.
-These functions do not change the process environment. To supply the values
-to a child process, use `std::process::Command::envs(&variables)`.
+Use `envelope::variables_from_path(path, "dev").await?` to choose a file.
+Use `.envs(&vars)` to pass all selected values to a child process.
 
-For dotenv-style loading into the current process, `envelope::load("dev")`
-and `envelope::load_from_path(path, "dev")` are available. Both are `unsafe`
-on Rust 2024: on Unix, they must run before any other threads can access the
-process environment. Existing process variables take precedence over values
-from the envelope.
-
-```rust,no_run
-// Call during single-threaded startup, before spawning other threads.
-unsafe { envelope::load("dev").await? };
-# Ok::<(), anyhow::Error>(())
-```
+For dotenv-style loading, `unsafe { envelope::apply_to_process(&vars) }`
+fills missing process variables and preserves existing ones. Outside Windows,
+use it only when the process is single-threaded. SQLite can start background
+workers even with a current-thread Tokio runtime. Prefer using the map directly
+in async applications.
 
 ### Init
 Initialize envelope in your current directory. This creates a `.envelope` database file.

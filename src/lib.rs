@@ -91,10 +91,10 @@ pub async fn variables_from_path(path: impl AsRef<Path>, environment: &str) -> R
 ///
 /// # Safety
 ///
-/// On Unix, call this only when no other threads can read or write the process
-/// environment, including through C libraries. Loading before starting other
-/// threads is the usual way to meet this requirement. This restriction does
-/// not apply on Windows.
+/// Outside Windows the caller must ensure exclusive access to the process
+/// environment, including reads by other threads through C libraries.
+/// Use this only in a single-threaded process on those platforms. Even a
+/// current-thread runtime can have background SQLite workers.
 pub unsafe fn apply_to_process(variables: &Variables) -> Result<()> {
     validate_variables(variables)?;
     for (key, value) in variables {
@@ -106,35 +106,6 @@ pub unsafe fn apply_to_process(variables: &Variables) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Loads a named environment from `DEFAULT_FILENAME` into the process.
-///
-/// The selected environment must exist. Existing process variables with the
-/// same names are preserved, matching the usual dotenv loading model.
-///
-/// # Safety
-///
-/// On Unix, no other threads may read or write the process environment while
-/// this future is polled. See [`apply_to_process`] for details.
-pub async unsafe fn load(environment: &str) -> Result<()> {
-    let entries = variables(environment).await?;
-    // SAFETY: The caller upholds the process environment requirement.
-    unsafe { apply_to_process(&entries) }
-}
-
-/// Loads a named environment from the envelope file at `path` into the process.
-///
-/// Existing process variables are preserved.
-///
-/// # Safety
-///
-/// On Unix, no other threads may read or write the process environment while
-/// this future is polled. See [`apply_to_process`] for details.
-pub async unsafe fn load_from_path(path: impl AsRef<Path>, environment: &str) -> Result<()> {
-    let entries = variables_from_path(path, environment).await?;
-    // SAFETY: The caller upholds the process environment requirement.
-    unsafe { apply_to_process(&entries) }
 }
 
 fn validate_variables(variables: &Variables) -> Result<()> {
