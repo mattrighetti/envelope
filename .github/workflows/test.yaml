@@ -109,6 +109,17 @@ jobs:
           echo "cargo command is: ${{ env.CARGO }}"
           echo "target flag is: ${{ env.TARGET_FLAGS }}"
 
+      - name: Check the library without the CLI or test dependencies
+        if: matrix.build == 'stable'
+        shell: bash
+        run: |
+          cargo check --locked -p envelope --lib
+          tree=$(cargo tree --locked -p envelope --edges normal,build --prefix none)
+          if grep -E '^(clap|prettytable-rs|rpassword|argon2|chacha20poly1305|tempfile) ' <<< "$tree"; then
+            echo "Unexpected CLI dependency in the envelope library"
+            exit 1
+          fi
+
       - name: Build envelope and all crates
         run: ${{ env.CARGO }} build --verbose --workspace ${{ env.TARGET_FLAGS }}
 
