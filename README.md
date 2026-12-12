@@ -71,6 +71,14 @@ envelope 0.7.1
 
 ### Use from Rust
 
+For a local checkout, add the library to your application's `Cargo.toml`.
+Disable the default `cli` feature to skip command parsing and terminal dependencies.
+
+```toml
+[dependencies]
+envelope = { path = "../envelope", default-features = false }
+```
+
 Read an unlocked `.envelope` in the current directory from a Tokio application.
 
 ```rust

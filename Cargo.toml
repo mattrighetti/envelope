@@ -12,6 +12,14 @@ readme = "README.md"
 members = ["storage"]
 default-members = [".", "storage"]
 
+[features]
+default = ["cli"]
+cli = ["dep:clap", "dep:prettytable-rs", "dep:rpassword", "dep:tempfile", "dep:tokio", "dep:zeroize"]
+
+[[bin]]
+name = "envelope"
+required-features = ["cli"]
+
 [[test]]
 name = "process"
 harness = false
@@ -26,17 +34,19 @@ zeroize = "1.9.1"
 
 [dependencies]
 anyhow.workspace = true
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive"], optional = true }
 envelope-storage = { path = "storage" }
-prettytable-rs = "0.10.0"
-rpassword = "7.5.4"
-tempfile.workspace = true
+prettytable-rs = { version = "0.10.0", optional = true }
+rpassword = { version = "7.5.4", optional = true }
+tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
-tokio.workspace = true
-zeroize.workspace = true
+tokio = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
 sqlx.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
 
 [lints.cargo]
 unused_dependencies = "deny"
