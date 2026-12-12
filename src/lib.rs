@@ -15,7 +15,7 @@ mod utils;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use std::io;
 
 use crate::core::state::{EnvelopeState, detect_at};
 
@@ -24,7 +24,7 @@ pub use command::{CommandOutcome, EnvelopeCmd};
 
 /// Internal CLI compatibility entry point.
 #[doc(hidden)]
-pub async fn print_from_stdin() -> Result<()> {
+pub async fn print_from_stdin() -> anyhow::Result<()> {
     ops::print_from_stdin().await
 }
 
@@ -34,12 +34,37 @@ pub const DEFAULT_FILENAME: &str = ".envelope";
 /// Variables selected from an envelope database.
 pub type Variables = BTreeMap<String, String>;
 
-/// Reads a named environment from `DEFAULT_FILENAME` in the current directory.
+/// Reasons a named environment could not be read or applied.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("envelope file is locked")]
+    Locked,
+    #[error("environment '{0}' does not exist")]
+    EnvironmentNotFound(String),
+    #[error("invalid environment variable name: {0:?}")]
+    InvalidName(String),
+    #[error("environment variable {0:?} contains a NUL byte")]
+    InvalidValue(String),
+    #[error("failed to read envelope: {0}")]
+    Storage(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+fn read_error(error: anyhow::Error) -> Error {
+    match error.downcast::<io::Error>() {
+        Ok(error) => Error::Io(error),
+        Err(error) => Error::Storage(error.into()),
+    }
+}
+
+/// Reads a named environment from [`DEFAULT_FILENAME`] in the current directory.
 ///
 /// This does not modify the process environment. It supports unlocked files;
 /// locked files return an error.
-pub async fn variables(environment: &str) -> Result<Variables> {
-    variables_from_path(crate::core::envelope_path()?, environment).await
+pub async fn variables(environment: &str) -> Result<Variables, Error> {
+    variables_from_path(DEFAULT_FILENAME, environment).await
 }
 
 /// Reads a named environment from the envelope file at `path`.
@@ -47,36 +72,24 @@ pub async fn variables(environment: &str) -> Result<Variables> {
 /// This does not modify the process environment. The selected environment
 /// must exist, and variable names and values must be valid process environment
 /// entries. Locked files return an error.
-pub async fn variables_from_path(path: impl AsRef<Path>, environment: &str) -> Result<Variables> {
-    let path = path.as_ref();
-    let path = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        std::env::current_dir()
-            .context("failed to get current directory")?
-            .join(path)
-    };
-
-    if !path.is_file() {
-        bail!("envelope file not found: {}", path.display());
-    }
-
-    let state = detect_at(&path).await?;
-    let envelope = match state {
+pub async fn variables_from_path(
+    path: impl AsRef<Path>,
+    environment: &str,
+) -> Result<Variables, Error> {
+    let envelope = match detect_at(path.as_ref()).await.map_err(read_error)? {
         EnvelopeState::Unlocked(envelope) => envelope,
-        EnvelopeState::Locked(_) => {
-            bail!("envelope file is locked; unlock it before loading environment variables")
-        }
+        EnvelopeState::Locked(_) => return Err(Error::Locked),
     };
 
     let db = envelope.db();
-    if !db.env_exists(environment).await? {
-        bail!("environment '{environment}' does not exist");
+    if !db.env_exists(environment).await.map_err(read_error)? {
+        return Err(Error::EnvironmentNotFound(environment.into()));
     }
 
     let entries: Variables = db
         .list_kv_in_env(environment)
-        .await?
+        .await
+        .map_err(read_error)?
         .into_iter()
         .map(|row| (row.key, row.value))
         .collect();
@@ -95,7 +108,7 @@ pub async fn variables_from_path(path: impl AsRef<Path>, environment: &str) -> R
 /// environment, including reads by other threads through C libraries.
 /// Use this only in a single-threaded process on those platforms. Even a
 /// current-thread runtime can have background SQLite workers.
-pub unsafe fn apply_to_process(variables: &Variables) -> Result<()> {
+pub unsafe fn apply_to_process(variables: &Variables) -> Result<(), Error> {
     validate_variables(variables)?;
     for (key, value) in variables {
         if std::env::var_os(key).is_none() {
@@ -108,13 +121,13 @@ pub unsafe fn apply_to_process(variables: &Variables) -> Result<()> {
     Ok(())
 }
 
-fn validate_variables(variables: &Variables) -> Result<()> {
+fn validate_variables(variables: &Variables) -> Result<(), Error> {
     for (key, value) in variables {
         if key.is_empty() || key.contains(['=', '\0']) {
-            bail!("invalid environment variable name: {key:?}");
+            return Err(Error::InvalidName(key.clone()));
         }
         if value.contains('\0') {
-            bail!("environment variable {key:?} contains a NUL byte");
+            return Err(Error::InvalidValue(key.clone()));
         }
     }
     Ok(())
@@ -169,11 +182,7 @@ mod tests {
         envelope.store(&path).await.unwrap();
 
         let error = variables_from_path(&path, "dev").await.unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("invalid environment variable name")
-        );
+        assert!(matches!(error, Error::InvalidName(key) if key.is_empty()));
     }
 
     #[test]
@@ -183,11 +192,11 @@ mod tests {
             ("SECOND".to_owned(), "bad\0value".to_owned()),
         ]);
         let error = validate_variables(&entries).unwrap_err();
-        assert!(error.to_string().contains("SECOND"));
+        assert!(matches!(error, Error::InvalidValue(key) if key == "SECOND"));
     }
 
     #[sqlx::test]
-    async fn load_rejects_missing_environment(pool: SqlitePool) {
+    async fn read_rejects_missing_environment(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         let dir = TempDir::new().unwrap();
         let path = dir.path().join(DEFAULT_FILENAME);
@@ -195,21 +204,21 @@ mod tests {
 
         let error = variables_from_path(&path, "missing").await.unwrap_err();
 
-        assert!(error.to_string().contains("does not exist"));
+        assert!(matches!(error, Error::EnvironmentNotFound(name) if name == "missing"));
     }
 
     #[tokio::test]
-    async fn load_rejects_missing_file() {
+    async fn read_rejects_missing_file() {
         let dir = TempDir::new().unwrap();
         let error = variables_from_path(dir.path().join(DEFAULT_FILENAME), "dev")
             .await
             .unwrap_err();
 
-        assert!(error.to_string().contains("file not found"));
+        assert!(matches!(error, Error::Io(e) if e.kind() == io::ErrorKind::NotFound));
     }
 
     #[sqlx::test]
-    async fn load_rejects_locked_file(pool: SqlitePool) {
+    async fn read_rejects_locked_file(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         let locked = envelope.lock("password").await.unwrap();
         let dir = TempDir::new().unwrap();
@@ -218,6 +227,6 @@ mod tests {
 
         let error = variables_from_path(&path, "dev").await.unwrap_err();
 
-        assert!(error.to_string().contains("file is locked"));
+        assert!(matches!(error, Error::Locked));
     }
 }
