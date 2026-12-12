@@ -24,6 +24,7 @@ static HELP_TEMPLATE: &str = "\
 /// A modern environment variables manager
 #[derive(Parser)]
 #[command(
+    name = env!("CARGO_BIN_NAME"),
     author = "Mattia Righetti <matt95.righetti@gmail.com>",
     version = VERSION,
     help_template(HELP_TEMPLATE),

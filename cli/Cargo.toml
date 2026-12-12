@@ -1,0 +1,28 @@
+[package]
+name = "envelope-cli"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "envelope"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+envelope-storage.workspace = true
+prettytable-rs = "0.10.0"
+rpassword = "7.5.4"
+tempfile.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true
+
+[lints.cargo]
+unused_dependencies = "deny"

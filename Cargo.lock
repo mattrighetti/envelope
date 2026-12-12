@@ -442,13 +442,24 @@ name = "envelope"
 version = "0.8.1"
 dependencies = [
  "anyhow",
+ "envelope-storage",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "envelope-cli"
+version = "0.8.1"
+dependencies = [
+ "anyhow",
  "clap",
  "envelope-storage",
  "prettytable-rs",
  "rpassword",
  "sqlx",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "zeroize",
 ]
