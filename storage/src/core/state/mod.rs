@@ -6,8 +6,8 @@ use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-pub(crate) use locked::LockedEnvelope;
-pub(crate) use unlocked::UnlockedEnvelope;
+pub use locked::LockedEnvelope;
+pub use unlocked::UnlockedEnvelope;
 
 use crate::core::crypto::header::{EnvelopeFileHeader, HEADER_SIZE, MAGIC_NUMBER};
 use crate::core::envelope_path_exists;
@@ -22,7 +22,7 @@ const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 ///   password to access
 /// - [`Unlocked`](Self::Unlocked): Plain SQLite database, ready for use
 #[derive(Debug)]
-pub(crate) enum EnvelopeState {
+pub enum EnvelopeState {
     /// Envelope is encrypted and requires a password to unlock.
     Locked(LockedEnvelope),
     /// Envelope is a plain SQLite database, ready for use.
@@ -35,7 +35,7 @@ pub(crate) enum EnvelopeState {
 /// - `Ok(None)` when no envelope file exists at the default location
 /// - `Ok(Some(EnvelopeState::Unlocked(_)))` for a plain SQLite database
 /// - `Ok(Some(EnvelopeState::Locked(_)))` for an encrypted envelope file
-pub(crate) async fn detect() -> Result<Option<EnvelopeState>> {
+pub async fn detect() -> Result<Option<EnvelopeState>> {
     let Some(path) = envelope_path_exists()? else {
         return Ok(None);
     };
@@ -48,7 +48,7 @@ pub(crate) async fn detect() -> Result<Option<EnvelopeState>> {
 /// This is the path-based implementation behind [`detect`] and is kept
 /// separate so tests can exercise format detection without mutating process
 /// state.
-pub(crate) async fn detect_at(path: &Path) -> Result<EnvelopeState> {
+pub async fn detect_at(path: &Path) -> Result<EnvelopeState> {
     let mut file = File::open(path)?;
     let mut buf = [0u8; HEADER_SIZE];
     let bytes_read = file.read(&mut buf)?;
@@ -218,7 +218,7 @@ mod tests {
             sqlx::sqlite::SqlitePool::connect(&format!("sqlite://{}?mode=rwc", path.display()))
                 .await
                 .unwrap();
-        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        crate::MIGRATOR.run(&pool).await.unwrap();
         pool.close().await;
 
         let state = detect_at(&path).await.unwrap();

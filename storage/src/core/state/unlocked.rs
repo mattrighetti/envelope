@@ -16,19 +16,18 @@ use crate::db::EnvelopeDb;
 /// (when produced by decrypting a [`LockedEnvelope`]).
 /// Either way, persistence is the caller's responsibility via [`Self::store`].
 #[derive(Debug)]
-pub(crate) struct UnlockedEnvelope {
+pub struct UnlockedEnvelope {
     db: EnvelopeDb,
 }
 
 impl UnlockedEnvelope {
-    #[cfg(test)]
-    pub(crate) fn from_db(db: EnvelopeDb) -> Self {
+    pub fn from_db(db: EnvelopeDb) -> Self {
         Self { db }
     }
 
     /// Opens or creates the default `.envelope` SQLite database and runs
     /// pending migrations.
-    pub(crate) async fn init() -> Result<Self> {
+    pub async fn init() -> Result<Self> {
         let path = envelope_path()?;
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -43,7 +42,7 @@ impl UnlockedEnvelope {
             .await
             .context("failed to open .envelope database")?;
 
-        sqlx::migrate!("./migrations")
+        crate::MIGRATOR
             .run(&pool)
             .await
             .context("failed to initialize database schema")?;
@@ -53,7 +52,7 @@ impl UnlockedEnvelope {
         })
     }
 
-    pub(crate) fn db(&self) -> &EnvelopeDb {
+    pub fn db(&self) -> &EnvelopeDb {
         &self.db
     }
 
@@ -120,7 +119,7 @@ impl UnlockedEnvelope {
     /// [`LockedEnvelope::store`] on the result to persist the encrypted bytes.
     ///
     /// Consumes self since the database is serialized and no longer needed.
-    pub(crate) async fn lock(self, password: &str) -> Result<LockedEnvelope> {
+    pub async fn lock(self, password: &str) -> Result<LockedEnvelope> {
         let plaintext = self.db.serialize().await?;
         let mut header = EnvelopeFileHeader::default();
         let ciphertext = encrypt(&mut header, &plaintext, password.as_bytes())?;
@@ -130,7 +129,7 @@ impl UnlockedEnvelope {
     /// Persists the unlocked database to `path` as a plain SQLite file.
     ///
     /// The target file is replaced atomically via a temporary file rename.
-    pub(crate) async fn store(self, path: &Path) -> Result<()> {
+    pub async fn store(self, path: &Path) -> Result<()> {
         let data = self.db.serialize().await?;
         store_bytes(path, &data)
     }

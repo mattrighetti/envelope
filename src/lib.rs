@@ -4,32 +4,12 @@
 //! which one to read. Process environment loading is also available for
 //! single-threaded startup code.
 
-mod command;
-mod core;
-mod db;
-mod editor;
-mod ops;
-mod subproc;
-mod utils;
-
 use std::collections::BTreeMap;
+use std::io;
 use std::path::Path;
 
-use std::io;
-
-use crate::core::state::{EnvelopeState, detect_at};
-
-#[doc(hidden)]
-pub use command::{CommandOutcome, EnvelopeCmd};
-
-/// Internal CLI compatibility entry point.
-#[doc(hidden)]
-pub async fn print_from_stdin() -> anyhow::Result<()> {
-    ops::print_from_stdin().await
-}
-
-/// The default envelope filename used by [`variables`].
-pub const DEFAULT_FILENAME: &str = ".envelope";
+pub use envelope_storage::DEFAULT_FILENAME;
+use envelope_storage::core::state::{EnvelopeState, detect_at};
 
 /// Variables selected from an envelope database.
 pub type Variables = BTreeMap<String, String>;
@@ -135,16 +115,14 @@ fn validate_variables(variables: &Variables) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use sqlx::SqlitePool;
     use tempfile::TempDir;
 
     use super::*;
-    use crate::core::state::UnlockedEnvelope;
-    use crate::db::EnvelopeDb;
+    use envelope_storage::core::state::UnlockedEnvelope;
+    use envelope_storage::db::EnvelopeDb;
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn reads_only_selected_environment(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
@@ -168,7 +146,7 @@ mod tests {
         assert!(!selected.contains_key("ENVELOPE_LOAD_PROD"));
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn rejects_invalid_stored_names(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
@@ -195,7 +173,7 @@ mod tests {
         assert!(matches!(error, Error::InvalidValue(key) if key == "SECOND"));
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn read_rejects_missing_environment(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         let dir = TempDir::new().unwrap();
@@ -217,13 +195,15 @@ mod tests {
         assert!(matches!(error, Error::Io(e) if e.kind() == io::ErrorKind::NotFound));
     }
 
-    #[sqlx::test]
-    async fn read_rejects_locked_file(pool: SqlitePool) {
-        let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
-        let locked = envelope.lock("password").await.unwrap();
+    #[tokio::test]
+    async fn read_rejects_locked_file() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join(DEFAULT_FILENAME);
-        fs::write(&path, locked.to_bytes()).unwrap();
+        // Version 1 header with a zero salt and nonce. Reading must stop
+        // before attempting to decrypt the payload.
+        let mut header = b"\x4c\x50\x3c\xa6ENVELOPE\x01".to_vec();
+        header.extend([0; 16 + 24]);
+        std::fs::write(&path, header).unwrap();
 
         let error = variables_from_path(&path, "dev").await.unwrap_err();
 

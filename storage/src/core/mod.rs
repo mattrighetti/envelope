@@ -1,5 +1,5 @@
 pub(crate) mod crypto;
-pub(crate) mod state;
+pub mod state;
 
 use std::env;
 use std::io::Write;
@@ -11,7 +11,7 @@ use tempfile::Builder;
 const ENVELOPE_FILENAME_TMP_PREFIX: &str = ".envelope.tmp-";
 
 /// Returns the path to the .envelope file in the current directory
-pub(crate) fn envelope_path() -> Result<PathBuf> {
+pub fn envelope_path() -> Result<PathBuf> {
     Ok(env::current_dir()?.join(crate::DEFAULT_FILENAME))
 }
 

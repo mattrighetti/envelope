@@ -55,7 +55,7 @@ mod test {
     use super::*;
     use crate::db::EnvelopeDb;
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_check_multiple_active_subset(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool.clone());
 
@@ -84,7 +84,7 @@ mod test {
         assert_eq!(HashSet::from(["dev".into(), "loc".into()]), res.unwrap());
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_check_none_active(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool.clone());
 
@@ -112,7 +112,7 @@ mod test {
         assert!(res.unwrap().is_empty());
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_check_key_present_diff_value(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool.clone());
 
@@ -140,7 +140,7 @@ mod test {
         assert!(res.unwrap().is_empty());
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_check_one_active(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool.clone());
 

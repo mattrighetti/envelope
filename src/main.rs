@@ -1,9 +1,16 @@
+mod command;
+mod editor;
+mod ops;
+mod subproc;
+mod utils;
+
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::{CommandFactory, Parser};
-use envelope::{CommandOutcome, EnvelopeCmd};
+use command::{CommandOutcome, EnvelopeCmd};
+use envelope_storage::{core, db};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -32,7 +39,7 @@ impl Envelope {
         if let Some(cmd) = self.envelope {
             cmd.run().await
         } else if !io::stdin().is_terminal() {
-            envelope::print_from_stdin().await?;
+            ops::print_from_stdin().await?;
             Ok(CommandOutcome::Success)
         } else {
             Self::command().print_help()?;

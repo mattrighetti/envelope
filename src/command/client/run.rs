@@ -56,7 +56,7 @@ mod tests {
 
     use super::*;
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn child_failure_returns_control_to_the_caller(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool);
         db.insert("test", "KEY", "value").await.unwrap();

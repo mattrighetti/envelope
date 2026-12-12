@@ -13,7 +13,7 @@ mod test {
     use super::*;
     use crate::db::EnvelopeDb;
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_drop(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool.clone());
 

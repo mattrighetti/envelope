@@ -13,7 +13,7 @@ use crate::core::store_bytes;
 /// Contains the encrypted ciphertext and header information needed for
 /// decryption.
 #[derive(Debug)]
-pub(crate) struct LockedEnvelope {
+pub struct LockedEnvelope {
     header: EnvelopeFileHeader,
     ciphertext: Vec<u8>,
 }
@@ -26,7 +26,7 @@ impl LockedEnvelope {
     /// Persists the encrypted envelope to `path`.
     ///
     /// The target file is replaced atomically via a temporary file rename.
-    pub(crate) fn store(self, path: &Path) -> Result<()> {
+    pub fn store(self, path: &Path) -> Result<()> {
         let data = [
             self.header.to_bytes().as_slice(),
             self.ciphertext.as_slice(),
@@ -48,7 +48,7 @@ impl LockedEnvelope {
     ///
     /// Consumes self since the envelope is no longer locked after this
     /// operation.
-    pub(crate) async fn unlock(self, password: &str) -> Result<UnlockedEnvelope> {
+    pub async fn unlock(self, password: &str) -> Result<UnlockedEnvelope> {
         let plaintext =
             decrypt(&self.ciphertext, &self.header, password.as_bytes()).map(Zeroizing::new)?;
 
