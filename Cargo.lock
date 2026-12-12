@@ -454,12 +454,16 @@ name = "envelope-cli"
 version = "0.8.1"
 dependencies = [
  "anyhow",
+ "argon2",
+ "chacha20poly1305",
  "clap",
  "envelope-storage",
  "prettytable-rs",
+ "rand",
  "rpassword",
  "sqlx",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "zeroize",
 ]
@@ -469,14 +473,9 @@ name = "envelope-storage"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "argon2",
- "chacha20poly1305",
- "rand",
  "sqlx",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
- "zeroize",
 ]
 
 [[package]]
@@ -1388,8 +1387,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx-core",
- "sqlx-mysql",
- "sqlx-postgres",
  "sqlx-sqlite",
  "syn 2.0.119",
  "thiserror 2.0.21",

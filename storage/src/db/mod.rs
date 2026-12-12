@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, ensure};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Executor, Sqlite, SqlitePool};
 
 pub mod model;
@@ -25,6 +26,20 @@ impl EnvelopeDb {
 impl EnvelopeDb {
     pub fn with(db: SqlitePool) -> Self {
         EnvelopeDb { db }
+    }
+
+    /// Keep each envelope on one connection, including in-memory databases.
+    pub async fn connect_pool(options: SqliteConnectOptions) -> Result<SqlitePool> {
+        SqlitePoolOptions::new()
+            .max_connections(1)
+            .min_connections(1)
+            .connect_with(
+                options
+                    .foreign_keys(true)
+                    .busy_timeout(std::time::Duration::from_secs(5)),
+            )
+            .await
+            .context("failed to open .envelope database")
     }
 
     /// Checks if an environment exists in the database.
@@ -328,7 +343,8 @@ impl EnvelopeDb {
     }
 
     /// Serializes the internal envelope database into bytes.
-    pub(crate) async fn serialize(&self) -> Result<Vec<u8>> {
+    #[cfg(feature = "management")]
+    pub async fn serialize(&self) -> Result<Vec<u8>> {
         let mut conn = self
             .db
             .acquire()

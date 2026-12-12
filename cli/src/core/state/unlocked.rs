@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteOwnedBuf, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteOwnedBuf};
 
 use super::LockedEnvelope;
 use crate::core::crypto::encrypt;
@@ -28,20 +28,12 @@ impl UnlockedEnvelope {
     /// pending migrations.
     pub async fn init() -> Result<Self> {
         let path = envelope_path()?;
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .min_connections(1)
-            .connect_with(
-                SqliteConnectOptions::new()
-                    .filename(&path)
-                    .create_if_missing(true)
-                    .foreign_keys(true)
-                    .busy_timeout(std::time::Duration::from_secs(5)),
-            )
-            .await
-            .context("failed to open .envelope database")?;
+        let options = SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true);
+        let pool = EnvelopeDb::connect_pool(options).await?;
 
-        crate::MIGRATOR
+        envelope_storage::MIGRATOR
             .run(&pool)
             .await
             .context("failed to initialize database schema")?;
@@ -55,44 +47,12 @@ impl UnlockedEnvelope {
         &self.db
     }
 
-    /// Opens an existing unlocked envelope database at `path`.
-    ///
-    /// Unlike [`Self::init`], this does not create the file or run migrations.
-    pub(super) async fn open_at(path: &Path) -> Result<Self> {
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .min_connections(1)
-            .connect_with(
-                SqliteConnectOptions::new()
-                    .filename(path)
-                    .create_if_missing(false)
-                    .foreign_keys(true)
-                    .busy_timeout(std::time::Duration::from_secs(5)),
-            )
-            .await
-            .context("failed to open .envelope database")?;
-
-        Ok(Self {
-            db: EnvelopeDb::with(pool),
-        })
-    }
-
     /// Opens an in-memory envelope from serialized SQLite bytes.
     ///
     /// The returned database is detached from disk and can be queried or
     /// re-encrypted like any other [`UnlockedEnvelope`].
     pub(crate) async fn open_in_memory(bytes: &[u8]) -> Result<Self> {
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .min_connections(1)
-            .connect_with(
-                SqliteConnectOptions::new()
-                    .in_memory(true)
-                    .foreign_keys(true)
-                    .busy_timeout(std::time::Duration::from_secs(5)),
-            )
-            .await
-            .context("failed to create in-memory database")?;
+        let pool = EnvelopeDb::connect_pool(SqliteConnectOptions::new().in_memory(true)).await?;
 
         let mut conn = pool
             .acquire()

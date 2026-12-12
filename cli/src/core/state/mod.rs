@@ -1,19 +1,16 @@
 mod locked;
 mod unlocked;
 
-use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use envelope_storage::file::{Access, EnvelopeFile};
 pub use locked::LockedEnvelope;
 pub use unlocked::UnlockedEnvelope;
 
-use crate::core::crypto::header::{EnvelopeFileHeader, HEADER_SIZE, MAGIC_NUMBER};
+use crate::core::crypto::header::EnvelopeFileHeader;
 use crate::core::envelope_path_exists;
-
-/// sqlite magic number: <https://www.sqlite.org/fileformat.html>
-const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 
 /// Represents the detected state of the envelope file.
 ///
@@ -49,35 +46,19 @@ pub async fn detect() -> Result<Option<EnvelopeState>> {
 /// separate so tests can exercise format detection without mutating process
 /// state.
 pub async fn detect_at(path: &Path) -> Result<EnvelopeState> {
-    let mut file = File::open(path)?;
-    let mut buf = [0u8; HEADER_SIZE];
-    let bytes_read = file.read(&mut buf)?;
-
-    // check for sqlite database
-    if bytes_read >= SQLITE_MAGIC.len() && buf[..SQLITE_MAGIC.len()] == *SQLITE_MAGIC {
-        let envelope = UnlockedEnvelope::open_at(path).await?;
-        return Ok(EnvelopeState::Unlocked(envelope));
+    match EnvelopeFile::open(path, Access::ReadWrite).await? {
+        EnvelopeFile::Unlocked(db) => Ok(EnvelopeState::Unlocked(UnlockedEnvelope::from_db(db))),
+        EnvelopeFile::Locked { header, mut file } => {
+            let header = EnvelopeFileHeader::try_from(&header[..])
+                .context("corrupted .envelope file: header is malformed")?;
+            let mut ciphertext = Vec::new();
+            file.read_to_end(&mut ciphertext)
+                .context("failed to read encrypted envelope data")?;
+            Ok(EnvelopeState::Locked(LockedEnvelope::new(
+                header, ciphertext,
+            )))
+        }
     }
-
-    // check for encrypted envelope
-    if bytes_read >= MAGIC_NUMBER.len() && buf.starts_with(MAGIC_NUMBER) {
-        file.read_exact(&mut buf[bytes_read..])
-            .context("corrupted .envelope file: header is truncated")?;
-
-        let header = EnvelopeFileHeader::try_from(&buf[..])
-            .context("corrupted .envelope file: header is malformed")?;
-
-        // valid locked envelope file
-        let mut ciphertext = Vec::new();
-        file.read_to_end(&mut ciphertext)
-            .context("failed to read encrypted envelope data")?;
-
-        return Ok(EnvelopeState::Locked(LockedEnvelope::new(
-            header, ciphertext,
-        )));
-    }
-
-    bail!("unrecognized .envelope file format")
 }
 
 #[cfg(test)]
@@ -94,7 +75,7 @@ mod tests {
 
     // -- state transition tests (all in-memory, no disk) --
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_lock_unlock_roundtrip(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
@@ -112,7 +93,7 @@ mod tests {
         assert_eq!(rows[0].value, "secret123");
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_lock_unlock_preserves_multiple_envs(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
@@ -133,7 +114,7 @@ mod tests {
         assert_eq!(all.len(), 2);
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_unlock_wrong_password(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         let locked = envelope.lock("correct").await.unwrap();
@@ -148,7 +129,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_lock_produces_different_ciphertext(pool: SqlitePool) {
         let e1 = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         e1.db().insert("env", "K", "V").await.unwrap();
@@ -186,10 +167,10 @@ mod tests {
         assert!(result.is_err(), "empty bytes should fail");
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn test_store_persists_to_path(pool: SqlitePool) {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(crate::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
             .db()
@@ -199,7 +180,9 @@ mod tests {
 
         envelope.store(&path).await.unwrap();
 
-        let restored = UnlockedEnvelope::open_at(&path).await.unwrap();
+        let EnvelopeState::Unlocked(restored) = detect_at(&path).await.unwrap() else {
+            panic!("stored database should be unlocked");
+        };
         let rows = restored.db().list_kv_in_env("prod").await.unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].key, "API_KEY");
@@ -211,14 +194,14 @@ mod tests {
     #[tokio::test]
     async fn test_detect_unlocked_sqlite() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(crate::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
 
         // Create a real SQLite database
         let pool =
             sqlx::sqlite::SqlitePool::connect(&format!("sqlite://{}?mode=rwc", path.display()))
                 .await
                 .unwrap();
-        crate::MIGRATOR.run(&pool).await.unwrap();
+        envelope_storage::MIGRATOR.run(&pool).await.unwrap();
         pool.close().await;
 
         let state = detect_at(&path).await.unwrap();
@@ -231,7 +214,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_locked_envelope() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(crate::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
 
         let mut header = EnvelopeFileHeader::default();
         let plaintext = b"fake sqlite data for testing";
@@ -242,17 +225,16 @@ mod tests {
         data.extend_from_slice(&ciphertext);
         fs::write(&path, &data).unwrap();
 
-        let state = detect_at(&path).await.unwrap();
-        assert!(
-            matches!(state, EnvelopeState::Locked(_)),
-            "encrypted file should be detected as Locked"
-        );
+        let EnvelopeState::Locked(locked) = detect_at(&path).await.unwrap() else {
+            panic!("encrypted file should be detected as locked");
+        };
+        assert_eq!(locked.to_bytes(), data);
     }
 
     #[tokio::test]
     async fn test_detect_garbage_file() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(crate::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
         fs::write(&path, b"this is not sqlite nor an envelope").unwrap();
 
         let err = detect_at(&path)
@@ -267,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_truncated_header() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(crate::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
 
         // Write the magic number + partial header (not enough for full
         // HEADER_SIZE)

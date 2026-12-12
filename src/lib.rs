@@ -9,7 +9,7 @@ use std::io;
 use std::path::Path;
 
 pub use envelope_storage::DEFAULT_FILENAME;
-use envelope_storage::core::state::{EnvelopeState, detect_at};
+use envelope_storage::file::{Access, EnvelopeFile};
 
 /// Variables selected from an envelope database.
 pub type Variables = BTreeMap<String, String>;
@@ -49,19 +49,19 @@ pub async fn variables(environment: &str) -> Result<Variables, Error> {
 
 /// Reads a named environment from the envelope file at `path`.
 ///
-/// This does not modify the process environment. The selected environment
-/// must exist, and variable names and values must be valid process environment
-/// entries. Locked files return an error.
+/// Opens the database read-only and leaves the process environment unchanged.
+/// The selected environment must exist, and names and values must be valid
+/// process environment entries. Locked files return an error.
 pub async fn variables_from_path(
     path: impl AsRef<Path>,
     environment: &str,
 ) -> Result<Variables, Error> {
-    let envelope = match detect_at(path.as_ref()).await.map_err(read_error)? {
-        EnvelopeState::Unlocked(envelope) => envelope,
-        EnvelopeState::Locked(_) => return Err(Error::Locked),
+    let EnvelopeFile::Unlocked(db) = EnvelopeFile::open(path.as_ref(), Access::ReadOnly)
+        .await
+        .map_err(read_error)?
+    else {
+        return Err(Error::Locked);
     };
-
-    let db = envelope.db();
     if !db.env_exists(environment).await.map_err(read_error)? {
         return Err(Error::EnvironmentNotFound(environment.into()));
     }
@@ -116,31 +116,29 @@ fn validate_variables(variables: &Variables) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use sqlx::SqlitePool;
-    use tempfile::TempDir;
+    use tempfile::{NamedTempFile, TempDir};
 
     use super::*;
-    use envelope_storage::core::state::UnlockedEnvelope;
     use envelope_storage::db::EnvelopeDb;
+
+    async fn database_file(db: &EnvelopeDb) -> NamedTempFile {
+        let file = NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), db.serialize().await.unwrap()).unwrap();
+        file
+    }
 
     #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn reads_only_selected_environment(pool: SqlitePool) {
-        let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
-        envelope
-            .db()
-            .insert("dev", "ENVELOPE_LOAD_DEV", "dev-value")
+        let db = EnvelopeDb::with(pool);
+        db.insert("dev", "ENVELOPE_LOAD_DEV", "dev-value")
             .await
             .unwrap();
-        envelope
-            .db()
-            .insert("prod", "ENVELOPE_LOAD_PROD", "prod-value")
+        db.insert("prod", "ENVELOPE_LOAD_PROD", "prod-value")
             .await
             .unwrap();
 
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join(DEFAULT_FILENAME);
-        envelope.store(&path).await.unwrap();
-
-        let selected = variables_from_path(&path, "dev").await.unwrap();
+        let file = database_file(&db).await;
+        let selected = variables_from_path(file.path(), "dev").await.unwrap();
 
         assert_eq!(selected.get("ENVELOPE_LOAD_DEV").unwrap(), "dev-value");
         assert!(!selected.contains_key("ENVELOPE_LOAD_PROD"));
@@ -148,18 +146,11 @@ mod tests {
 
     #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn rejects_invalid_stored_names(pool: SqlitePool) {
-        let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
-        envelope
-            .db()
-            .insert("dev", "", "from-envelope")
-            .await
-            .unwrap();
+        let db = EnvelopeDb::with(pool);
+        db.insert("dev", "", "from-envelope").await.unwrap();
 
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join(DEFAULT_FILENAME);
-        envelope.store(&path).await.unwrap();
-
-        let error = variables_from_path(&path, "dev").await.unwrap_err();
+        let file = database_file(&db).await;
+        let error = variables_from_path(file.path(), "dev").await.unwrap_err();
         assert!(matches!(error, Error::InvalidName(key) if key.is_empty()));
     }
 
@@ -175,12 +166,11 @@ mod tests {
 
     #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
     async fn read_rejects_missing_environment(pool: SqlitePool) {
-        let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join(DEFAULT_FILENAME);
-        envelope.store(&path).await.unwrap();
-
-        let error = variables_from_path(&path, "missing").await.unwrap_err();
+        let db = EnvelopeDb::with(pool);
+        let file = database_file(&db).await;
+        let error = variables_from_path(file.path(), "missing")
+            .await
+            .unwrap_err();
 
         assert!(matches!(error, Error::EnvironmentNotFound(name) if name == "missing"));
     }

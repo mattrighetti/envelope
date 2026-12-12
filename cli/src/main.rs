@@ -1,4 +1,5 @@
 mod command;
+mod core;
 mod editor;
 mod ops;
 mod subproc;
@@ -10,7 +11,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::{CommandFactory, Parser};
 use command::{CommandOutcome, EnvelopeCmd};
-use envelope_storage::{core, db};
+use envelope_storage::db;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
