@@ -69,6 +69,33 @@ envelope 0.7.1
 
 ## Usage
 
+### Use from Rust
+
+Add `envelope` to your dependencies, then read a named environment from the
+`.envelope` file in the current directory:
+
+```rust,no_run
+let variables = envelope::variables("dev").await?;
+let database_url = variables.get("DATABASE_URL");
+# Ok::<(), anyhow::Error>(())
+```
+
+Use `envelope::variables_from_path(path, "dev").await?` to select a file.
+These functions do not change the process environment. To supply the values
+to a child process, use `std::process::Command::envs(&variables)`.
+
+For dotenv-style loading into the current process, `envelope::load("dev")`
+and `envelope::load_from_path(path, "dev")` are available. Both are `unsafe`
+on Rust 2024: on Unix, they must run before any other threads can access the
+process environment. Existing process variables take precedence over values
+from the envelope.
+
+```rust,no_run
+// Call during single-threaded startup, before spawning other threads.
+unsafe { envelope::load("dev").await? };
+# Ok::<(), anyhow::Error>(())
+```
+
 ### Init
 Initialize envelope in your current directory. This creates a `.envelope` database file.
 ```console

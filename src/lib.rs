@@ -1,8 +1,8 @@
-//! Load variables from an envelope database into the current process.
+//! Read variables from a named environment in an envelope database.
 //!
-//! The library entry point intentionally mirrors the small, convenient part
-//! of the `dotenv` API. An envelope can contain multiple named environments,
-//! so the caller chooses which environment to load.
+//! An envelope can contain multiple named environments, so callers choose
+//! which one to read. Process environment loading is also available for
+//! single-threaded startup code.
 
 mod command;
 mod core;
@@ -12,6 +12,7 @@ mod ops;
 mod subproc;
 mod utils;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -27,23 +28,26 @@ pub async fn print_from_stdin() -> Result<()> {
     ops::print_from_stdin().await
 }
 
-/// The default envelope filename used by [`load`].
+/// The default envelope filename used by [`variables`].
 pub const DEFAULT_FILENAME: &str = ".envelope";
 
-/// Loads variables from `DEFAULT_FILENAME` in the current directory.
+/// Variables selected from an envelope database.
+pub type Variables = BTreeMap<String, String>;
+
+/// Reads a named environment from `DEFAULT_FILENAME` in the current directory.
 ///
-/// The selected environment must exist. Existing process variables with the
-/// same names are preserved, matching the usual dotenv loading model.
-///
-/// This first API supports unlocked envelope files. Locked files can be
-/// supported by a separate password-taking API without making this simple
-/// entry point prompt or read from a terminal.
-pub async fn load(environment: &str) -> Result<()> {
-    load_from_path(crate::core::envelope_path()?, environment).await
+/// This does not modify the process environment. It supports unlocked files;
+/// locked files return an error.
+pub async fn variables(environment: &str) -> Result<Variables> {
+    variables_from_path(crate::core::envelope_path()?, environment).await
 }
 
-/// Loads variables from an envelope file at `path`.
-pub async fn load_from_path(path: impl AsRef<Path>, environment: &str) -> Result<()> {
+/// Reads a named environment from the envelope file at `path`.
+///
+/// This does not modify the process environment. The selected environment
+/// must exist, and variable names and values must be valid process environment
+/// entries. Locked files return an error.
+pub async fn variables_from_path(path: impl AsRef<Path>, environment: &str) -> Result<Variables> {
     let path = path.as_ref();
     let path = if path.is_absolute() {
         path.to_owned()
@@ -70,17 +74,78 @@ pub async fn load_from_path(path: impl AsRef<Path>, environment: &str) -> Result
         bail!("environment '{environment}' does not exist");
     }
 
-    for variable in db.list_kv_in_env(environment).await? {
-        if std::env::var_os(&variable.key).is_some() {
-            continue;
+    let entries: Variables = db
+        .list_kv_in_env(environment)
+        .await?
+        .into_iter()
+        .map(|row| (row.key, row.value))
+        .collect();
+    validate_variables(&entries)?;
+    Ok(entries)
+}
+
+/// Adds missing variables to the process environment.
+///
+/// Existing process variables are preserved. All entries are validated before
+/// any changes are made.
+///
+/// # Safety
+///
+/// On Unix, call this only when no other threads can read or write the process
+/// environment, including through C libraries. Loading before starting other
+/// threads is the usual way to meet this requirement. This restriction does
+/// not apply on Windows.
+pub unsafe fn apply_to_process(variables: &Variables) -> Result<()> {
+    validate_variables(variables)?;
+    for (key, value) in variables {
+        if std::env::var_os(key).is_none() {
+            // SAFETY: The caller guarantees exclusive access to the process
+            // environment on platforms where set_var requires it. All entries
+            // were validated above.
+            unsafe { std::env::set_var(key, value) };
         }
-
-        // SAFETY: This function intentionally follows dotenv-style process
-        // environment loading. Callers must load configuration before
-        // starting threads that access the process environment.
-        unsafe { std::env::set_var(variable.key, variable.value) };
     }
+    Ok(())
+}
 
+/// Loads a named environment from `DEFAULT_FILENAME` into the process.
+///
+/// The selected environment must exist. Existing process variables with the
+/// same names are preserved, matching the usual dotenv loading model.
+///
+/// # Safety
+///
+/// On Unix, no other threads may read or write the process environment while
+/// this future is polled. See [`apply_to_process`] for details.
+pub async unsafe fn load(environment: &str) -> Result<()> {
+    let entries = variables(environment).await?;
+    // SAFETY: The caller upholds the process environment requirement.
+    unsafe { apply_to_process(&entries) }
+}
+
+/// Loads a named environment from the envelope file at `path` into the process.
+///
+/// Existing process variables are preserved.
+///
+/// # Safety
+///
+/// On Unix, no other threads may read or write the process environment while
+/// this future is polled. See [`apply_to_process`] for details.
+pub async unsafe fn load_from_path(path: impl AsRef<Path>, environment: &str) -> Result<()> {
+    let entries = variables_from_path(path, environment).await?;
+    // SAFETY: The caller upholds the process environment requirement.
+    unsafe { apply_to_process(&entries) }
+}
+
+fn validate_variables(variables: &Variables) -> Result<()> {
+    for (key, value) in variables {
+        if key.is_empty() || key.contains(['=', '\0']) {
+            bail!("invalid environment variable name: {key:?}");
+        }
+        if value.contains('\0') {
+            bail!("environment variable {key:?} contains a NUL byte");
+        }
+    }
     Ok(())
 }
 
@@ -96,7 +161,7 @@ mod tests {
     use crate::db::EnvelopeDb;
 
     #[sqlx::test]
-    async fn load_sets_variables_from_selected_environment(pool: SqlitePool) {
+    async fn reads_only_selected_environment(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
             .db()
@@ -113,23 +178,18 @@ mod tests {
         let path = dir.path().join(DEFAULT_FILENAME);
         envelope.store(&path).await.unwrap();
 
-        load_from_path(&path, "dev").await.unwrap();
+        let selected = variables_from_path(&path, "dev").await.unwrap();
 
-        assert_eq!(std::env::var("ENVELOPE_LOAD_DEV").unwrap(), "dev-value");
-        assert!(std::env::var("ENVELOPE_LOAD_PROD").is_err());
-
-        // Avoid leaking test variables into other tests or the test process.
-        unsafe {
-            std::env::remove_var("ENVELOPE_LOAD_DEV");
-        }
+        assert_eq!(selected.get("ENVELOPE_LOAD_DEV").unwrap(), "dev-value");
+        assert!(!selected.contains_key("ENVELOPE_LOAD_PROD"));
     }
 
     #[sqlx::test]
-    async fn load_preserves_existing_variables(pool: SqlitePool) {
+    async fn rejects_invalid_stored_names(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
             .db()
-            .insert("dev", "ENVELOPE_LOAD_EXISTING", "from-envelope")
+            .insert("dev", "", "from-envelope")
             .await
             .unwrap();
 
@@ -137,20 +197,22 @@ mod tests {
         let path = dir.path().join(DEFAULT_FILENAME);
         envelope.store(&path).await.unwrap();
 
-        unsafe {
-            std::env::set_var("ENVELOPE_LOAD_EXISTING", "from-process");
-        }
-
-        load_from_path(&path, "dev").await.unwrap();
-
-        assert_eq!(
-            std::env::var("ENVELOPE_LOAD_EXISTING").unwrap(),
-            "from-process"
+        let error = variables_from_path(&path, "dev").await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("invalid environment variable name")
         );
+    }
 
-        unsafe {
-            std::env::remove_var("ENVELOPE_LOAD_EXISTING");
-        }
+    #[test]
+    fn rejects_invalid_values() {
+        let entries = Variables::from([
+            ("FIRST".to_owned(), "good".to_owned()),
+            ("SECOND".to_owned(), "bad\0value".to_owned()),
+        ]);
+        let error = validate_variables(&entries).unwrap_err();
+        assert!(error.to_string().contains("SECOND"));
     }
 
     #[sqlx::test]
@@ -160,7 +222,7 @@ mod tests {
         let path = dir.path().join(DEFAULT_FILENAME);
         envelope.store(&path).await.unwrap();
 
-        let error = load_from_path(&path, "missing").await.unwrap_err();
+        let error = variables_from_path(&path, "missing").await.unwrap_err();
 
         assert!(error.to_string().contains("does not exist"));
     }
@@ -168,7 +230,7 @@ mod tests {
     #[tokio::test]
     async fn load_rejects_missing_file() {
         let dir = TempDir::new().unwrap();
-        let error = load_from_path(dir.path().join(DEFAULT_FILENAME), "dev")
+        let error = variables_from_path(dir.path().join(DEFAULT_FILENAME), "dev")
             .await
             .unwrap_err();
 
@@ -183,7 +245,7 @@ mod tests {
         let path = dir.path().join(DEFAULT_FILENAME);
         fs::write(&path, locked.to_bytes()).unwrap();
 
-        let error = load_from_path(&path, "dev").await.unwrap_err();
+        let error = variables_from_path(&path, "dev").await.unwrap_err();
 
         assert!(error.to_string().contains("file is locked"));
     }
