@@ -11,10 +11,9 @@ use crate::db::EnvelopeDb;
 
 /// Represents an unlocked (unencrypted) envelope with database access.
 ///
-/// The underlying database may be backed by a file on disk (when opened via
-/// [`Self::init`] or [`Self::open_at`]) or by an in-memory SQLite instance
-/// (when produced by decrypting a [`LockedEnvelope`]).
-/// Either way, persistence is the caller's responsibility via [`Self::store`].
+/// File-backed databases persist changes directly. Decrypting a
+/// [`LockedEnvelope`] creates an in-memory database. Use [`Self::store`]
+/// to persist that database as plaintext or [`Self::lock`] to encrypt it.
 #[derive(Debug)]
 pub struct UnlockedEnvelope {
     db: EnvelopeDb,

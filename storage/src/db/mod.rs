@@ -302,11 +302,7 @@ impl EnvelopeDb {
     }
 
     /// Lists all values for an env key pair
-    pub async fn history(
-        &self,
-        env: &str,
-        key: &str,
-    ) -> Result<Vec<EnvironmentRowNullable>> {
+    pub async fn history(&self, env: &str, key: &str) -> Result<Vec<EnvironmentRowNullable>> {
         sqlx::query_as(
             "SELECT env, key, value, CAST(DATETIME(created_at, 'unixepoch') AS text) AS created_at
             FROM environments
