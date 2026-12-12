@@ -6,7 +6,7 @@ use anyhow::Result;
 use crate::db::EnvelopeDb;
 
 pub async fn check<W: Write>(w: &mut W, db: &EnvelopeDb) -> Result<()> {
-    let res = check_active_envs(db).await?;
+    let res = check_active_envs(db, |key| std::env::var(key).ok()).await?;
     for env in res {
         writeln!(w, "{env}")?;
     }
@@ -14,7 +14,10 @@ pub async fn check<W: Write>(w: &mut W, db: &EnvelopeDb) -> Result<()> {
     Ok(())
 }
 
-async fn check_active_envs(db: &EnvelopeDb) -> Result<HashSet<String>> {
+async fn check_active_envs(
+    db: &EnvelopeDb,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<HashSet<String>> {
     let rows = db.get_active_kv_in_env().await?;
     // dumb implementation
     // TODO optimise this search
@@ -25,8 +28,8 @@ async fn check_active_envs(db: &EnvelopeDb) -> Result<HashSet<String>> {
             continue;
         }
 
-        match std::env::var(row.key) {
-            Ok(val) => {
+        match lookup(&row.key) {
+            Some(val) => {
                 let set = if row.value == val {
                     &mut active
                 } else {
@@ -34,7 +37,7 @@ async fn check_active_envs(db: &EnvelopeDb) -> Result<HashSet<String>> {
                 };
                 set.insert(row.env);
             }
-            Err(_) => {
+            None => {
                 inactive.insert(row.env);
             }
         }
@@ -70,13 +73,13 @@ mod test {
         .await
         .unwrap();
 
-        unsafe {
-            std::env::set_var("ENVELOPE_TEST_MA_A", "X");
-            std::env::set_var("ENVELOPE_TEST_MA_B", "Y");
-            std::env::set_var("ENVELOPE_TEST_MA_C", "Z");
-        }
+        let vars = std::collections::HashMap::from([
+            ("ENVELOPE_TEST_MA_A", "X"),
+            ("ENVELOPE_TEST_MA_B", "Y"),
+            ("ENVELOPE_TEST_MA_C", "Z"),
+        ]);
 
-        let res = check_active_envs(&db).await;
+        let res = check_active_envs(&db, |key| vars.get(key).map(|&v| v.to_owned())).await;
         assert!(res.is_ok());
         assert_eq!(HashSet::from(["dev".into(), "loc".into()]), res.unwrap());
     }
@@ -99,12 +102,12 @@ mod test {
         .await
         .unwrap();
 
-        unsafe {
-            std::env::set_var("ENVELOPE_TEST_NA_A", "X");
-            std::env::set_var("ENVELOPE_TEST_NA_C", "Z");
-        }
+        let vars = std::collections::HashMap::from([
+            ("ENVELOPE_TEST_NA_A", "X"),
+            ("ENVELOPE_TEST_NA_C", "Z"),
+        ]);
 
-        let res = check_active_envs(&db).await;
+        let res = check_active_envs(&db, |key| vars.get(key).map(|&v| v.to_owned())).await;
         assert!(res.is_ok());
         assert!(res.unwrap().is_empty());
     }
@@ -127,12 +130,12 @@ mod test {
         .await
         .unwrap();
 
-        unsafe {
-            std::env::set_var("ENVELOPE_TEST_KPDV_D", "X");
-            std::env::set_var("ENVELOPE_TEST_KPDV_E", "K");
-        }
+        let vars = std::collections::HashMap::from([
+            ("ENVELOPE_TEST_KPDV_D", "X"),
+            ("ENVELOPE_TEST_KPDV_E", "K"),
+        ]);
 
-        let res = check_active_envs(&db).await;
+        let res = check_active_envs(&db, |key| vars.get(key).map(|&v| v.to_owned())).await;
         assert!(res.is_ok());
         assert!(res.unwrap().is_empty());
     }
@@ -155,12 +158,12 @@ mod test {
         .await
         .unwrap();
 
-        unsafe {
-            std::env::set_var("ENVELOPE_TEST_OP_D", "A");
-            std::env::set_var("ENVELOPE_TEST_OP_E", "K");
-        }
+        let vars = std::collections::HashMap::from([
+            ("ENVELOPE_TEST_OP_D", "A"),
+            ("ENVELOPE_TEST_OP_E", "K"),
+        ]);
 
-        let res = check_active_envs(&db).await;
+        let res = check_active_envs(&db, |key| vars.get(key).map(|&v| v.to_owned())).await;
         assert!(res.is_ok());
         assert_eq!(HashSet::from(["test".into()]), res.unwrap());
     }
