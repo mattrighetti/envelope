@@ -109,13 +109,25 @@ jobs:
           echo "cargo command is: ${{ env.CARGO }}"
           echo "target flag is: ${{ env.TARGET_FLAGS }}"
 
+      - name: Check the library without the CLI or test dependencies
+        if: matrix.build == 'stable'
+        shell: bash
+        run: |
+          cargo check --locked -p envelope --lib
+          tree=$(cargo tree --locked -p envelope --edges normal,build --prefix none --format '{p} features={f}')
+          if grep -E '^envelope(-storage)? .*features=.*management' <<< "$tree"; then
+            echo "The default library build enabled database management"
+            exit 1
+          fi
+          if grep -E '^(clap|prettytable-rs|rpassword|argon2|chacha20poly1305|tempfile) ' <<< "$tree"; then
+            echo "Unexpected CLI dependency in the envelope library"
+            exit 1
+          fi
+
       - name: Build envelope and all crates
         run: ${{ env.CARGO }} build --verbose --workspace ${{ env.TARGET_FLAGS }}
 
-      - name: Run tests (with cross)
-        # These tests should actually work, but they almost double the runtime.
-        # Every integration test spins up qemu to run 'envelope'
-        if: matrix.target != ''
+      - name: Run tests
         run: ${{ env.CARGO }} test --verbose --workspace ${{ env.TARGET_FLAGS }}
 
   e2e:
@@ -140,7 +152,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release
+        run: cargo build --release -p envelope-cli
 
       - name: Run e2e tests
         run: ci/e2e-test target/release/envelope

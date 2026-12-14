@@ -1,0 +1,30 @@
+[package]
+name = "envelope"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Read environment variables from a named environment in an Envelope database"
+
+[[test]]
+name = "process"
+harness = false
+
+[features]
+management = ["envelope-storage/management"]
+
+[dependencies]
+anyhow.workspace = true
+envelope-storage.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+envelope-storage = { workspace = true, features = ["management"] }
+sqlx.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints.cargo]
+unused_dependencies = "deny"

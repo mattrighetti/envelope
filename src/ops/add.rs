@@ -54,7 +54,7 @@ mod test {
         BufReader::new(s.as_bytes())
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_import(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool.clone());
         let mut output: Vec<u8> = Vec::new();
@@ -85,7 +85,7 @@ mod test {
         }
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_import_none(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool.clone());
 
@@ -108,7 +108,7 @@ mod test {
         assert_eq!("skipping # key1=value1\n", output.as_str());
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_mul_import(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool.clone());
 
@@ -140,7 +140,7 @@ mod test {
         );
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_import_propagates_input_errors(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool);
         let mut output = Vec::new();
@@ -153,7 +153,7 @@ mod test {
         assert!(error.to_string().contains("failed to read import input"));
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_import_rolls_back_on_database_error(pool: SqlitePool) {
         // Reject the second row to verify the first row is rolled back too.
         sqlx::query(

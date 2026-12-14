@@ -1,0 +1,18 @@
+[package]
+name = "envelope-storage"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+management = ["sqlx/macros", "sqlx/migrate", "sqlx/sqlite-deserialize"]
+
+[dependencies]
+anyhow.workspace = true
+sqlx.workspace = true
+
+[dev-dependencies]
+sqlx = { workspace = true, features = ["macros", "migrate"] }
+tempfile.workspace = true
+tokio.workspace = true

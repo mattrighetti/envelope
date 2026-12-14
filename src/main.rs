@@ -1,6 +1,5 @@
 mod command;
 mod core;
-mod db;
 mod editor;
 mod ops;
 mod subproc;
@@ -12,6 +11,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::{CommandFactory, Parser};
 use command::{CommandOutcome, EnvelopeCmd};
+use envelope::management::db;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -25,6 +25,7 @@ static HELP_TEMPLATE: &str = "\
 /// A modern environment variables manager
 #[derive(Parser)]
 #[command(
+    name = env!("CARGO_BIN_NAME"),
     author = "Mattia Righetti <matt95.righetti@gmail.com>",
     version = VERSION,
     help_template(HELP_TEMPLATE),

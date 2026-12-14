@@ -1,23 +1,53 @@
-[package]
-name = "envelope"
+[workspace]
+members = ["crates/envelope", "crates/storage"]
+default-members = [".", "crates/*"]
+
+[workspace.package]
 version = "0.8.1"
 license = "MIT or Unlicense"
 edition = "2024"
 rust-version = "1.100"
 authors = ["Mattia Righetti <matt95.righetti@gmail.com>"]
 repository = "https://github.com/mattrighetti/envelope"
+
+[package]
+name = "envelope-cli"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
 readme = "README.md"
 
-[dependencies]
+[[bin]]
+name = "envelope"
+path = "src/main.rs"
+# Reserve target/doc/envelope for the public library.
+doc = false
+
+[workspace.dependencies]
 anyhow = "1"
-argon2 = "0.6.0"
-chacha20poly1305 = "0.11.0"
-clap = { version = "4", features = ["derive"] }
-prettytable-rs = "0.10.0"
-rand = "0.10.1"
-rpassword = "7.5.4"
-sqlx = { version = "0.9.0", features = ["sqlite", "sqlite-deserialize", "runtime-tokio", "macros"] }
+envelope-storage = { path = "crates/storage" }
+sqlx = { version = "0.9.0", default-features = false, features = ["sqlite-bundled", "runtime-tokio", "derive"] }
 tempfile = "3"
 thiserror = "2.0.21"
 tokio = { version = "1", features = ["macros", "rt"] }
+
+[dependencies]
+anyhow.workspace = true
+argon2 = "0.6.0"
+chacha20poly1305 = "0.11.0"
+clap = { version = "4", features = ["derive"] }
+envelope = { path = "crates/envelope", features = ["management"] }
+prettytable-rs = "0.10.0"
+rand = "0.10.1"
+rpassword = "7.5.4"
+sqlx.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
 zeroize = "1.9.1"
+
+[lints.cargo]
+unused_dependencies = "deny"

@@ -48,7 +48,6 @@ your `$PATH`
 ```console
 $ cargo install --git https://github.com/mattrighetti/envelope
 $ envelope --version
-envelope 0.3.11
 ```
 
 ### Arch
@@ -64,10 +63,44 @@ $ git clone https://github.com/mattrighetti/envelope
 $ cd envelope
 $ cargo build --release
 $ ./target/release/envelope --version
-envelope 0.7.1
 ```
 
 ## Usage
+
+### Use from Rust
+
+The `envelope` crate on crates.io is a different project. Use this Git
+dependency in your application's `Cargo.toml` to get the library without
+building the CLI.
+
+```toml
+[dependencies]
+envelope = { git = "https://github.com/mattrighetti/envelope" }
+```
+
+For a local checkout, use `envelope = { path = "../envelope/crates/envelope" }`.
+
+Read an unlocked `.envelope` in the current directory from a Tokio application.
+
+```rust
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let vars = envelope::variables("dev").await?;
+    let url = vars.get("DATABASE_URL").ok_or("missing DATABASE_URL")?;
+    std::process::Command::new("my-server")
+        .env("DATABASE_URL", url)
+        .status()?;
+    Ok(())
+}
+```
+
+Use `envelope::variables_from_path(path, "dev").await?` to choose a file.
+Use `.envs(&vars)` to pass all selected values to a child process.
+
+For dotenv-style loading, `unsafe { envelope::apply_to_process(&vars) }`
+fills missing process variables and preserves existing ones. Outside Windows,
+use it only when the process is single-threaded. SQLite can start background
+workers even with a current-thread Tokio runtime. Prefer using the map directly
+in async applications.
 
 ### Init
 Initialize envelope in your current directory. This creates a `.envelope` database file.

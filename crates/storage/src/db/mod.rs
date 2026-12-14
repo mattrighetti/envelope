@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, ensure};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Executor, Sqlite, SqlitePool};
 
-pub(crate) mod model;
+pub mod model;
 use model::{Environment, EnvironmentDiff, EnvironmentRow, EnvironmentRowNullable};
 
 #[derive(Debug)]
@@ -10,7 +11,7 @@ pub struct EnvelopeDb {
 }
 
 /// Specifies truncation logic used in listing functions.
-pub(crate) enum Truncate {
+pub enum Truncate {
     None,
     Max(u32),
 }
@@ -23,12 +24,26 @@ impl EnvelopeDb {
 }
 
 impl EnvelopeDb {
-    pub(crate) fn with(db: SqlitePool) -> Self {
+    pub fn with(db: SqlitePool) -> Self {
         EnvelopeDb { db }
     }
 
+    /// Keep each envelope on one connection, including in-memory databases.
+    pub async fn connect_pool(options: SqliteConnectOptions) -> Result<SqlitePool> {
+        SqlitePoolOptions::new()
+            .max_connections(1)
+            .min_connections(1)
+            .connect_with(
+                options
+                    .foreign_keys(true)
+                    .busy_timeout(std::time::Duration::from_secs(5)),
+            )
+            .await
+            .context("failed to open .envelope database")
+    }
+
     /// Checks if an environment exists in the database.
-    pub(crate) async fn env_exists(&self, env: &str) -> Result<bool> {
+    pub async fn env_exists(&self, env: &str) -> Result<bool> {
         sqlx::query_scalar(r"SELECT EXISTS(SELECT 1 FROM environments WHERE env = $1)")
             .bind(env)
             .fetch_one(&self.db)
@@ -37,7 +52,7 @@ impl EnvelopeDb {
     }
 
     /// Returns all active variables stored for all environments
-    pub(crate) async fn get_active_kv_in_env(&self) -> Result<Vec<EnvironmentRow>> {
+    pub async fn get_active_kv_in_env(&self) -> Result<Vec<EnvironmentRow>> {
         sqlx::query_as(
             r"SELECT *
             FROM active_envs",
@@ -48,7 +63,7 @@ impl EnvelopeDb {
     }
 
     /// Inserts `key` and `value` into environment `env`.
-    pub(crate) async fn insert(&self, env: &str, key: &str, var: &str) -> Result<()> {
+    pub async fn insert(&self, env: &str, key: &str, var: &str) -> Result<()> {
         insert_variable(&self.db, env, key, var).await
     }
 
@@ -56,7 +71,7 @@ impl EnvelopeDb {
     ///
     /// If any change fails, the transaction is rolled back and no changes are
     /// persisted.
-    pub(crate) async fn apply_batch(
+    pub async fn apply_batch(
         &self,
         env: &str,
         deletes: &[String],
@@ -85,7 +100,7 @@ impl EnvelopeDb {
     }
 
     /// Soft deletes all variables in an environment.
-    pub(crate) async fn soft_delete_env(&self, env: &str) -> Result<()> {
+    pub async fn soft_delete_env(&self, env: &str) -> Result<()> {
         sqlx::query(
             r"INSERT INTO environments (env, key, value)
             SELECT env, key, NULL
@@ -101,7 +116,7 @@ impl EnvelopeDb {
     }
 
     /// Soft deletes all variables with the specified key.
-    pub(crate) async fn soft_delete_keys(&self, key: &str) -> Result<()> {
+    pub async fn soft_delete_keys(&self, key: &str) -> Result<()> {
         sqlx::query(
             r"INSERT INTO environments (env, key, value)
             SELECT env, key, NULL
@@ -117,12 +132,12 @@ impl EnvelopeDb {
     }
 
     /// Soft deletes specified variable in passed environment
-    pub(crate) async fn soft_delete_key_in_env(&self, env: &str, key: &str) -> Result<()> {
+    pub async fn soft_delete_key_in_env(&self, env: &str, key: &str) -> Result<()> {
         soft_delete_variable(&self.db, env, key).await
     }
 
     /// Deletes an environment from the database entirely.
-    pub(crate) async fn delete_env(&self, env: &str) -> Result<()> {
+    pub async fn delete_env(&self, env: &str) -> Result<()> {
         sqlx::query(
             r"DELETE
             FROM environments
@@ -139,7 +154,7 @@ impl EnvelopeDb {
     /// Duplicates `source_env` in a new environment `target_env`.
     ///
     /// The target environment must not already exist.
-    pub(crate) async fn duplicate_env(&self, source_env: &str, target_env: &str) -> Result<()> {
+    pub async fn duplicate_env(&self, source_env: &str, target_env: &str) -> Result<()> {
         ensure!(
             self.env_exists(source_env).await?,
             "source environment '{source_env}' does not exist"
@@ -166,13 +181,13 @@ impl EnvelopeDb {
     }
 
     /// Lists all active variables in an environment.
-    pub(crate) async fn list_kv_in_env(&self, env: &str) -> Result<Vec<EnvironmentRow>> {
+    pub async fn list_kv_in_env(&self, env: &str) -> Result<Vec<EnvironmentRow>> {
         self.list_kv_in_env_alt(env, Truncate::None, "da").await
     }
 
     /// Lists all key-value pairs for an environment, optionally truncating
     /// values.
-    pub(crate) async fn list_kv_in_env_alt(
+    pub async fn list_kv_in_env_alt(
         &self,
         env: &str,
         truncate: Truncate,
@@ -219,7 +234,7 @@ impl EnvelopeDb {
 
     /// Lists environments present in the database. Environments that only
     /// contain deleted variables are included.
-    pub(crate) async fn list_environments(&self) -> Result<Vec<Environment>> {
+    pub async fn list_environments(&self) -> Result<Vec<Environment>> {
         sqlx::query_as(r"SELECT DISTINCT env FROM environments ORDER BY created_at")
             .fetch_all(&self.db)
             .await
@@ -227,7 +242,7 @@ impl EnvelopeDb {
     }
 
     /// Returns the differences between two environments.
-    pub(crate) async fn diff(&self, e1: &str, e2: &str) -> Result<Vec<EnvironmentDiff>> {
+    pub async fn diff(&self, e1: &str, e2: &str) -> Result<Vec<EnvironmentDiff>> {
         for e in [e1, e2] {
             ensure!(
                 self.env_exists(e).await?,
@@ -276,7 +291,7 @@ impl EnvelopeDb {
 
     /// Reverts a specific key-value in a specific env by deleting the most
     /// recent entry in database
-    pub(crate) async fn revert(&self, env: &str, key: &str) -> Result<()> {
+    pub async fn revert(&self, env: &str, key: &str) -> Result<()> {
         sqlx::query(
             r"DELETE FROM environments
             WHERE
@@ -302,11 +317,7 @@ impl EnvelopeDb {
     }
 
     /// Lists all values for an env key pair
-    pub(crate) async fn history(
-        &self,
-        env: &str,
-        key: &str,
-    ) -> Result<Vec<EnvironmentRowNullable>> {
+    pub async fn history(&self, env: &str, key: &str) -> Result<Vec<EnvironmentRowNullable>> {
         sqlx::query_as(
             "SELECT env, key, value, CAST(DATETIME(created_at, 'unixepoch') AS text) AS created_at
             FROM environments
@@ -324,7 +335,7 @@ impl EnvelopeDb {
 
     /// Returns the number of row changes caused by INSERT, UPDATE or DELETE
     /// statements since the current database connection was opened
-    pub(crate) async fn total_changes(&self) -> Result<i64> {
+    pub async fn total_changes(&self) -> Result<i64> {
         sqlx::query_scalar("SELECT total_changes()")
             .fetch_one(&self.db)
             .await
@@ -332,7 +343,8 @@ impl EnvelopeDb {
     }
 
     /// Serializes the internal envelope database into bytes.
-    pub(crate) async fn serialize(&self) -> Result<Vec<u8>> {
+    #[cfg(feature = "management")]
+    pub async fn serialize(&self) -> Result<Vec<u8>> {
         let mut conn = self
             .db
             .acquire()
