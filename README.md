@@ -69,8 +69,9 @@ $ ./target/release/envelope --version
 
 ### Use from Rust
 
-Add the `envelope` library to your application's `Cargo.toml`. Cargo finds the
-library in the Git repository without building the CLI.
+The `envelope` crate on crates.io is a different project. Use this Git
+dependency in your application's `Cargo.toml` to get the library without
+building the CLI.
 
 ```toml
 [dependencies]
