@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 
-use envelope_storage::file::{HEADER_SIZE, MAGIC_NUMBER, NONCE_SIZE, SALT_SIZE, VERSION_LEN};
+use envelope::management::file::{HEADER_SIZE, MAGIC_NUMBER, NONCE_SIZE, SALT_SIZE, VERSION_LEN};
 use zeroize::Zeroize;
 
 const MAGIC_NUMBER_LEN: usize = MAGIC_NUMBER.len();

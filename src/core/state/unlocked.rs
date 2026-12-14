@@ -33,7 +33,7 @@ impl UnlockedEnvelope {
             .create_if_missing(true);
         let pool = EnvelopeDb::connect_pool(options).await?;
 
-        envelope_storage::MIGRATOR
+        envelope::management::MIGRATOR
             .run(&pool)
             .await
             .context("failed to initialize database schema")?;

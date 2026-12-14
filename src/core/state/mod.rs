@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use envelope_storage::file::{Access, EnvelopeFile};
+use envelope::management::file::{Access, EnvelopeFile};
 pub use locked::LockedEnvelope;
 pub use unlocked::UnlockedEnvelope;
 
@@ -75,7 +75,7 @@ mod tests {
 
     // -- state transition tests (all in-memory, no disk) --
 
-    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_lock_unlock_roundtrip(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(rows[0].value, "secret123");
     }
 
-    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_lock_unlock_preserves_multiple_envs(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(all.len(), 2);
     }
 
-    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_unlock_wrong_password(pool: SqlitePool) {
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         let locked = envelope.lock("correct").await.unwrap();
@@ -129,7 +129,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_lock_produces_different_ciphertext(pool: SqlitePool) {
         let e1 = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         e1.db().insert("env", "K", "V").await.unwrap();
@@ -167,10 +167,10 @@ mod tests {
         assert!(result.is_err(), "empty bytes should fail");
     }
 
-    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn test_store_persists_to_path(pool: SqlitePool) {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope::DEFAULT_FILENAME);
         let envelope = UnlockedEnvelope::from_db(EnvelopeDb::with(pool));
         envelope
             .db()
@@ -194,14 +194,14 @@ mod tests {
     #[tokio::test]
     async fn test_detect_unlocked_sqlite() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope::DEFAULT_FILENAME);
 
         // Create a real SQLite database
         let pool =
             sqlx::sqlite::SqlitePool::connect(&format!("sqlite://{}?mode=rwc", path.display()))
                 .await
                 .unwrap();
-        envelope_storage::MIGRATOR.run(&pool).await.unwrap();
+        envelope::management::MIGRATOR.run(&pool).await.unwrap();
         pool.close().await;
 
         let state = detect_at(&path).await.unwrap();
@@ -214,7 +214,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_locked_envelope() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope::DEFAULT_FILENAME);
 
         let mut header = EnvelopeFileHeader::default();
         let plaintext = b"fake sqlite data for testing";
@@ -234,7 +234,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_garbage_file() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope::DEFAULT_FILENAME);
         fs::write(&path, b"this is not sqlite nor an envelope").unwrap();
 
         let err = detect_at(&path)
@@ -249,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn test_detect_truncated_header() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope::DEFAULT_FILENAME);
 
         // Write the magic number + partial header (not enough for full
         // HEADER_SIZE)

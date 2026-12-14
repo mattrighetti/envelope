@@ -1,5 +1,6 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use clap::Parser;
+use envelope::management::variables_from_db;
 
 use super::CommandOutcome;
 use crate::db::EnvelopeDb;
@@ -21,23 +22,11 @@ pub struct Cmd {
 
 impl Cmd {
     pub async fn run(&self, db: &EnvelopeDb) -> Result<CommandOutcome> {
-        ensure!(
-            db.env_exists(&self.env).await?,
-            "environment '{}' does not exist",
-            self.env
-        );
-
+        let vars = variables_from_db(db, &self.env).await?;
         let (command, remaining_args) = self.args.split_first().context("no command provided")?;
 
-        let env_vars = db.list_kv_in_env(&self.env).await?;
-
-        let env_refs: Vec<(&str, &str)> = env_vars
-            .iter()
-            .map(|row| (row.key.as_str(), row.value.as_str()))
-            .collect();
-
-        let args_refs: Vec<&str> = remaining_args.iter().map(String::as_str).collect();
-        let status = ChildProcess::new(command, &args_refs, &env_refs)
+        let status = ChildProcess::new(command, remaining_args)
+            .envs(&vars)
             .isolated(self.isolated)
             .run()
             .context("failed to run command")?;
@@ -56,7 +45,26 @@ mod tests {
 
     use super::*;
 
-    #[sqlx::test(migrator = "envelope_storage::MIGRATOR")]
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
+    async fn invalid_variables_are_rejected_before_spawn(pool: SqlitePool) {
+        let db = EnvelopeDb::with(pool);
+        db.insert("test", "BAD=KEY", "value").await.unwrap();
+        let cmd = Cmd {
+            env: "test".into(),
+            isolated: false,
+            args: vec!["never-spawn-this-command".into()],
+        };
+
+        let Err(error) = cmd.run(&db).await else {
+            panic!("invalid variable should prevent running the command");
+        };
+        assert!(matches!(
+            error.downcast_ref::<envelope::Error>(),
+            Some(envelope::Error::InvalidName(key)) if key == "BAD=KEY"
+        ));
+    }
+
+    #[sqlx::test(migrator = "envelope::management::MIGRATOR")]
     async fn child_failure_returns_control_to_the_caller(pool: SqlitePool) {
         let db = EnvelopeDb::with(pool);
         db.insert("test", "KEY", "value").await.unwrap();

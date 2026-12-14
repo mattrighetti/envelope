@@ -1,22 +1,28 @@
 use std::process::{Command, ExitStatus};
 
 use anyhow::{Context, Result};
+use envelope::Variables;
 
 pub struct ChildProcess<'a> {
     command: &'a str,
-    args: &'a [&'a str],
-    env: &'a [(&'a str, &'a str)],
+    args: &'a [String],
+    env: Option<&'a Variables>,
     isolated: bool,
 }
 
 impl<'a> ChildProcess<'a> {
-    pub fn new(command: &'a str, args: &'a [&'a str], env: &'a [(&'a str, &'a str)]) -> Self {
+    pub fn new(command: &'a str, args: &'a [String]) -> Self {
         Self {
             command,
             args,
-            env,
+            env: None,
             isolated: false,
         }
+    }
+
+    pub fn envs(mut self, env: &'a Variables) -> Self {
+        self.env = Some(env);
+        self
     }
 
     pub fn isolated(mut self, yes: bool) -> Self {
@@ -36,8 +42,10 @@ impl<'a> ChildProcess<'a> {
             }
         }
 
-        cmd.args(self.args.iter().copied());
-        cmd.envs(self.env.iter().copied());
+        cmd.args(self.args);
+        if let Some(env) = self.env {
+            cmd.envs(env);
+        }
 
         let mut child = cmd
             .spawn()

@@ -12,6 +12,9 @@ description = "Read environment variables from a named environment in an Envelop
 name = "process"
 harness = false
 
+[features]
+management = ["envelope-storage/management"]
+
 [dependencies]
 anyhow.workspace = true
 envelope-storage.workspace = true

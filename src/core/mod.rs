@@ -12,7 +12,7 @@ const ENVELOPE_FILENAME_TMP_PREFIX: &str = ".envelope.tmp-";
 
 /// Returns the path to the .envelope file in the current directory
 pub fn envelope_path() -> Result<PathBuf> {
-    Ok(env::current_dir()?.join(envelope_storage::DEFAULT_FILENAME))
+    Ok(env::current_dir()?.join(envelope::DEFAULT_FILENAME))
 }
 
 /// Returns the path to the .envelope file only if it exists
@@ -46,7 +46,7 @@ mod tests {
     #[test]
     fn store_replaces_destination_and_removes_temporary_file() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope::DEFAULT_FILENAME);
         fs::write(&path, b"original").unwrap();
 
         store_bytes(&path, b"replacement").unwrap();
@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn failed_rename_removes_temporary_plaintext() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope::DEFAULT_FILENAME);
         fs::create_dir(&path).unwrap();
         fs::write(path.join("keep"), b"original").unwrap();
 
@@ -71,7 +71,7 @@ mod tests {
     #[test]
     fn existing_legacy_temporary_file_is_preserved() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join(envelope_storage::DEFAULT_FILENAME);
+        let path = dir.path().join(envelope::DEFAULT_FILENAME);
         let tmp_path = dir.path().join(".envelope.tmp");
         fs::write(&path, b"original").unwrap();
         fs::write(&tmp_path, b"existing").unwrap();

@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::{CommandFactory, Parser};
 use command::{CommandOutcome, EnvelopeCmd};
-use envelope_storage::db;
+use envelope::management::db;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
