@@ -46,7 +46,7 @@ binary to a folder in your `$PATH`
 You can install envelope with cargo, make sure that your `~/.cargo` folder is in
 your `$PATH`
 ```console
-$ cargo install --git https://github.com/mattrighetti/envelope envelope-cli
+$ cargo install --git https://github.com/mattrighetti/envelope
 $ envelope --version
 ```
 
@@ -61,7 +61,7 @@ envelope is written in Rust. You'll need the [Rust compiler](https://www.rust-la
 ```console
 $ git clone https://github.com/mattrighetti/envelope
 $ cd envelope
-$ cargo build --release -p envelope-cli
+$ cargo build --release
 $ ./target/release/envelope --version
 ```
 
@@ -69,12 +69,15 @@ $ ./target/release/envelope --version
 
 ### Use from Rust
 
-For a local checkout, add the library to your application's `Cargo.toml`.
+Add the `envelope` library to your application's `Cargo.toml`. Cargo finds the
+library in the Git repository without building the CLI.
 
 ```toml
 [dependencies]
-envelope = { path = "../envelope" }
+envelope = { git = "https://github.com/mattrighetti/envelope" }
 ```
+
+For a local checkout, use `envelope = { path = "../envelope/crates/envelope" }`.
 
 Read an unlocked `.envelope` in the current directory from a Tokio application.
 

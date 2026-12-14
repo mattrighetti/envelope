@@ -1,32 +1,27 @@
 [package]
-name = "envelope-cli"
+name = "envelope"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
+description = "Read environment variables from a named environment in an Envelope database"
 
-[[bin]]
-name = "envelope"
-path = "src/main.rs"
-# Reserve target/doc/envelope for the public library.
-doc = false
+[[test]]
+name = "process"
+harness = false
 
 [dependencies]
 anyhow.workspace = true
-argon2 = "0.6.0"
-chacha20poly1305 = "0.11.0"
-clap = { version = "4", features = ["derive"] }
+envelope-storage.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
 envelope-storage = { workspace = true, features = ["management"] }
-prettytable-rs = "0.10.0"
-rand = "0.10.1"
-rpassword = "7.5.4"
 sqlx.workspace = true
 tempfile.workspace = true
-thiserror.workspace = true
 tokio.workspace = true
-zeroize = "1.9.1"
 
 [lints.cargo]
 unused_dependencies = "deny"
